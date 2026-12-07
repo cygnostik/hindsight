@@ -60,6 +60,59 @@ def test_a_turn_written_by_another_agent_is_labelled_with_that_agent(provider):
     ]
 
 
+def test_bot_turns_are_retained_by_default(provider):
+    """Backwards compatible: with retain_bot_turns unset, a bot's turn is kept (and labelled)."""
+    instance, fake = provider({})
+    instance.sync_turn("deploy is done", "Thanks.", turn_author={"id": "b1", "name": "CI Agent", "is_bot": True})
+    instance.shutdown()
+
+    assert _messages_of(fake) == ["CI Agent: deploy is done", "Assistant: Thanks."]
+
+
+def test_bot_turns_are_skipped_when_retain_bot_turns_is_false(provider):
+    """Bot Mode DMs stay out of the bank, while human and unmarked (turn_author=None) turns retain."""
+    instance, fake = provider({"retain_bot_turns": False})
+    instance.sync_turn("ping", "pong", turn_author={"id": "b1", "name": "CI Agent", "is_bot": True})
+    instance.sync_turn("hi", "Hello.", turn_author={"id": "u1", "name": "Ada", "is_bot": False})
+    instance.sync_turn("remember this", "Noted.")
+    instance.shutdown()
+
+    assert len(fake.retains) == 2
+    assert _messages_of(fake, 0) == ["User: hi", "Assistant: Hello."]
+    assert _messages_of(fake, 1) == ["User: remember this", "Assistant: Noted."]
+
+
+def test_a_nameless_bot_turn_is_also_skipped(provider):
+    """A bot with no name key is still a bot: skipped when retain_bot_turns is off;
+    labelled "Bot" when kept (the blank-name case is covered above)."""
+    instance, fake = provider({"retain_bot_turns": False})
+    instance.sync_turn("ping", "pong", turn_author={"id": "b1", "is_bot": True})
+    instance.sync_turn("hi", "Hello.")
+    instance.shutdown()
+
+    assert len(fake.retains) == 1
+    assert _messages_of(fake) == ["User: hi", "Assistant: Hello."]
+
+    instance, fake = provider({})
+    instance.sync_turn("deploy is done", "Thanks.", turn_author={"id": "b1", "is_bot": True})
+    instance.shutdown()
+
+    assert _messages_of(fake) == ["Bot: deploy is done", "Assistant: Thanks."]
+
+
+def test_a_skipped_bot_turn_does_not_bump_the_retain_every_n_turns_counter(provider):
+    """retain_every_n_turns=2: an interleaved skipped bot turn neither enters the batch nor
+    counts toward the cadence, so the two human turns retain together at turn 2."""
+    instance, fake = provider({"retain_bot_turns": False, "retain_every_n_turns": 2})
+    instance.sync_turn("first", "One.")
+    instance.sync_turn("ping", "pong", turn_author={"id": "b1", "name": "CI Agent", "is_bot": True})
+    instance.sync_turn("second", "Two.")
+    instance.shutdown()
+
+    assert len(fake.retains) == 1
+    assert _messages_of(fake) == ["User: first", "Assistant: One.", "User: second", "Assistant: Two."]
+
+
 def test_a_turns_tool_calls_are_retained_by_name_and_arguments_not_output(provider):
     """#6818: a reply relaying a fetched video in its creator's first person was stored as the
     agent's own experiment. The tool message says what was fetched; its output is never sent."""

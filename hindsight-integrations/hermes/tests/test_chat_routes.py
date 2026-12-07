@@ -76,6 +76,14 @@ def test_a_platform_entry_turns_auto_recall_off_there_only(provider):
     assert pocket._auto_recall is False and discord._auto_recall is True
 
 
+def test_a_chat_entry_turns_retain_bot_turns_off_there_only(provider):
+    """A bot-to-bot channel can drop bot turns while the DM of the same profile keeps them."""
+    config = {"chats": {"pocket": {"retain_bot_turns": False}}}
+    pocket, _ = provider(config, platform="pocket", chat_id="bots-1")
+    discord, _ = provider(config, platform="discord", chat_id="555")
+    assert pocket._retain_bot_turns is False and discord._retain_bot_turns is True
+
+
 def test_a_chat_bank_beats_the_env_bank_and_the_top_level_template(provider):
     """#5723: the chat names its bank; neither HINDSIGHT_BANK_ID nor bank_id_template overrides it."""
     SECRETS["HINDSIGHT_BANK_ID"] = "env-bank"

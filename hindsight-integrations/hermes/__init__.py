@@ -1097,6 +1097,11 @@ class HindsightMemoryProvider(MemoryProvider):
             },
             {"key": "auto_retain", "description": "Automatically retain conversation turns", "default": True},
             {
+                "key": "retain_bot_turns",
+                "description": "Also auto-retain turns written by another agent (they are labelled with that agent's name); turn off in multi-agent Bot Mode to keep bot-to-bot DMs out of the bank while human turns still retain",
+                "default": True,
+            },
+            {
                 "key": "retain_cron",
                 "description": "Also auto-retain scheduled (cron) runs; off by default so job output stays out of the user's memory",
                 "default": False,
@@ -1906,6 +1911,9 @@ class HindsightMemoryProvider(MemoryProvider):
             or (context == "cron" and not cfg.get("retain_cron", False))
         )
         self._auto_retain = bool(cfg.get("auto_retain", True)) and not skip
+        # Multi-agent Bot Mode: an operator may want bot-to-bot DMs out of the bank while
+        # human turns keep retaining. On by default — bot turns are kept, labelled (#6891).
+        self._retain_bot_turns = bool(cfg.get("retain_bot_turns", True))
         # A kanban worker shares its profile's bank to READ it. Skipping auto-retain alone still let the
         # retain tool and the built-in memory mirror write task chatter into it, mostly duplicate reports
         # the parent already retains (#6124). Unless retain_kanban opts it in (#6419), it writes nothing.
@@ -2494,9 +2502,12 @@ class HindsightMemoryProvider(MemoryProvider):
         *turn_author* (``{"id", "name", "is_bot"}``) is who wrote the user side; *messages* is
         Hermes' transcript so far, read only for this turn's tool calls. Hermes sends each only
         to a signature that names it."""
+        bot_sender = _bot_label(turn_author)
         why = (
             "auto_retain disabled"
             if not self._auto_retain
+            else "bot turn (retain_bot_turns disabled)"
+            if bot_sender is not None and not self._retain_bot_turns
             else "shutting down"
             if self._shutting_down.is_set()
             else None
@@ -2509,9 +2520,7 @@ class HindsightMemoryProvider(MemoryProvider):
 
         self._session_turns.append(
             json.dumps(
-                self._build_turn_messages(
-                    user_content, assistant_content, _bot_label(turn_author), _tool_call_lines(messages)
-                ),
+                self._build_turn_messages(user_content, assistant_content, bot_sender, _tool_call_lines(messages)),
                 ensure_ascii=False,
             )
         )
